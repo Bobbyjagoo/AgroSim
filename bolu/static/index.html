@@ -1,0 +1,902 @@
+<!-- static/index.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Farming Dashboard</title>
+    <!-- Bootstrap 5 -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #4e73df;
+            --success: #1cc88a;
+            --warning: #f6c23e;
+            --danger: #e74a3b;
+            --secondary: #858796;
+        }
+        body {
+            background-color: #f8f9fc;
+        }
+        .card {
+            border: none;
+            border-radius: 0.35rem;
+            box-shadow: 0 0.15rem 0.5rem rgba(0, 0, 0, 0.1);
+            margin-bottom: 1.5rem;
+        }
+        .card-header {
+            background-color: #f8f9fc;
+            border-bottom: 1px solid #e3e6f0;
+            font-weight: 600;
+        }
+        .sensor-status {
+            border-left: 0.25rem solid;
+        }
+        .sensor-status.optimal {
+            border-left-color: var(--success);
+        }
+        .sensor-status.warning {
+            border-left-color: var(--warning);
+        }
+        .sensor-status.critical {
+            border-left-color: var(--danger);
+        }
+        .event-icon {
+            width: 2.5rem;
+            height: 2.5rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .event-irrigation {
+            background-color: rgba(78, 115, 223, 0.1);
+            color: var(--primary);
+        }
+        .event-fertilization {
+            background-color: rgba(28, 200, 138, 0.1);
+            color: var(--success);
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+        #loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading-overlay">
+        <div class="text-center">
+            <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <h4 class="mt-3">Connecting to simulation...</h4>
+        </div>
+    </div>
+
+    <nav class="navbar navbar-expand navbar-dark bg-gradient-primary shadow">
+        <div class="container">
+            <a class="navbar-brand" href="#">
+                <i class="bi bi-moisture me-2"></i>
+                Smart Farming Dashboard
+            </a>
+            <div class="d-flex">
+                <div class="btn-group">
+                    <button id="sim-start" class="btn btn-sm btn-light">
+                        <i class="bi bi-play-fill"></i> Start
+                    </button>
+                    <button id="sim-stop" class="btn btn-sm btn-light">
+                        <i class="bi bi-pause-fill"></i> Pause
+                    </button>
+                    <button id="sim-reset" class="btn btn-sm btn-light">
+                        <i class="bi bi-arrow-counterclockwise"></i> Reset
+                    </button>
+                </div>
+                <div class="ms-3 d-flex align-items-center">
+                    <span class="badge bg-light text-dark me-2">
+                        <i class="bi bi-speedometer2"></i>
+                        <span id="sim-speed">1x</span>
+                    </span>
+                    <div class="btn-group">
+                        <button class="btn btn-sm btn-light" onclick="setSpeed(0.5)">
+                            0.5x
+                        </button>
+                        <button class="btn btn-sm btn-light" onclick="setSpeed(1)">
+                            1x
+                        </button>
+                        <button class="btn btn-sm btn-light" onclick="setSpeed(2)">
+                            2x
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container py-4">
+        <div class="row">
+            <!-- Sensor Status -->
+            <div class="col-lg-4">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-motherboard me-2"></i> Sensor Status</span>
+                        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addSensorModal">
+                            <i class="bi bi-plus"></i> Add Sensor
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="sensor-list" class="list-group list-group-flush">
+                            <!-- Sensors will be added here dynamically -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Weather Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-cloud-sun me-2"></i> Weather Conditions
+                    </div>
+                    <div class="card-body">
+                        <div class="text-center mb-3">
+                            <i id="weather-icon" class="bi bi-sun" style="font-size: 3rem; color: #f6c23e;"></i>
+                            <h3 id="weather-condition">Sunny</h3>
+                        </div>
+                        <div class="row text-center">
+                            <div class="col">
+                                <div class="text-muted small">Temperature</div>
+                                <h4 id="weather-temp">22°C</h4>
+                            </div>
+                            <div class="col">
+                                <div class="text-muted small">Humidity</div>
+                                <h4 id="weather-humidity">60%</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Content -->
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-graph-up me-2"></i> Sensor Data
+                    </div>
+                    <div class="card-body">
+                        <ul class="nav nav-tabs" id="sensorTabs" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" id="moisture-tab" data-bs-toggle="tab" data-bs-target="#moisture-tab-pane" type="button" role="tab">
+                                    Moisture
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="nutrients-tab" data-bs-toggle="tab" data-bs-target="#nutrients-tab-pane" type="button" role="tab">
+                                    Nutrients
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="health-tab" data-bs-toggle="tab" data-bs-target="#health-tab-pane" type="button" role="tab">
+                                    Plant Health
+                                </button>
+                            </li>
+                        </ul>
+                        <div class="tab-content py-3" id="sensorTabContent">
+                            <div class="tab-pane fade show active" id="moisture-tab-pane" role="tabpanel">
+                                <div class="chart-container">
+                                    <canvas id="moistureChart"></canvas>
+                                </div>
+                            </div>
+                            <div class="tab-pane fade" id="nutrients-tab-pane" role="tabpanel">
+                                <div class="chart-container">
+                                    <canvas id="nutrientsChart"></canvas>
+                                </div>
+                            </div>
+                            <div class="tab-pane fade" id="health-tab-pane" role="tabpanel">
+                                <div class="chart-container">
+                                    <canvas id="healthChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Events and Alerts -->
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="card h-100">
+                            <div class="card-header">
+                                <i class="bi bi-list-check me-2"></i> System Events
+                            </div>
+                            <div class="card-body p-0">
+                                <div id="event-list" class="list-group list-group-flush" style="max-height: 300px; overflow-y: auto;">
+                                    <!-- Events will be added here dynamically -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card h-100">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-exclamation-triangle me-2"></i> Alerts</span>
+                                <span class="badge bg-danger" id="alert-count">0</span>
+                            </div>
+                            <div class="card-body p-0">
+                                <div id="alert-list" class="list-group list-group-flush" style="max-height: 300px; overflow-y: auto;">
+                                    <!-- Alerts will be added here dynamically -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Sensor Modal -->
+    <div class="modal fade" id="addSensorModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Add New Sensor</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="addSensorForm">
+                        <div class="mb-3">
+                            <label for="sensorName" class="form-label">Sensor Name</label>
+                            <input type="text" class="form-control" id="sensorName" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="sensorField" class="form-label">Field Location</label>
+                            <input type="text" class="form-control" id="sensorField" required>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="addSensorBtn">Add Sensor</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        // Global state
+        const state = {
+            sensors: {},
+            selectedSensor: null,
+            charts: {
+                moisture: null,
+                nutrients: null,
+                health: null
+            },
+            simulation: {
+                running: false,
+                speed: 1
+            },
+            weather: {
+                condition: 'sunny',
+                temperature: 22,
+                humidity: 60
+            }
+        };
+
+        // DOM Elements
+        const elements = {
+            sensorList: document.getElementById('sensor-list'),
+            eventList: document.getElementById('event-list'),
+            alertList: document.getElementById('alert-list'),
+            alertCount: document.getElementById('alert-count'),
+            weatherIcon: document.getElementById('weather-icon'),
+            weatherCondition: document.getElementById('weather-condition'),
+            weatherTemp: document.getElementById('weather-temp'),
+            weatherHumidity: document.getElementById('weather-humidity'),
+            simStart: document.getElementById('sim-start'),
+            simStop: document.getElementById('sim-stop'),
+            simReset: document.getElementById('sim-reset'),
+            simSpeed: document.getElementById('sim-speed'),
+            addSensorBtn: document.getElementById('addSensorBtn'),
+            loadingOverlay: document.getElementById('loading-overlay')
+        };
+
+        // WebSocket connection
+        let socket = null;
+
+        // Initialize the dashboard
+        async function initDashboard() {
+            try {
+                // Connect to WebSocket
+                connectWebSocket();
+                
+                // Initialize charts
+                initCharts();
+                
+                // Load initial data
+                const response = await fetch('/sensors');
+                const sensors = await response.json();
+                
+                if (sensors.length > 0) {
+                    state.selectedSensor = sensors[0].id;
+                    updateSensorList(sensors);
+                    loadSensorData(state.selectedSensor);
+                }
+                
+                // Set up event listeners
+                setupEventListeners();
+                
+            } catch (error) {
+                console.error('Initialization error:', error);
+                showAlert('Failed to initialize dashboard', 'danger');
+            } finally {
+                // Hide loading overlay after a short delay
+                setTimeout(() => {
+                    elements.loadingOverlay.style.display = 'none';
+                }, 500);
+            }
+        }
+
+        // Connect to WebSocket
+        function connectWebSocket() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const host = window.location.host;
+            socket = new WebSocket(`${protocol}//${host}/ws`);
+            
+            socket.onopen = () => {
+                console.log('WebSocket connected');
+            };
+            
+            socket.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                
+                if (data.type === 'init') {
+                    // Initial state
+                    state.sensors = data.sensors.reduce((acc, sensor) => {
+                        acc[sensor.id] = sensor;
+                        return acc;
+                    }, {});
+                    
+                    updateSensorList(data.sensors);
+                    updateWeather(data.weather);
+                    
+                } else if (data.type === 'update') {
+                    // Process updates
+                    data.data.forEach(update => {
+                        if ('moisture' in update) {
+                            // Sensor reading
+                            updateSensorReading(update);
+                        } else if ('event_type' in update) {
+                            // System event
+                            addEvent(update);
+                            
+                            // Check if this is an alert condition
+                            if (update.event_type === 'irrigation' && update.details.includes('moisture')) {
+                                addAlert('Low Moisture', `Irrigation activated for ${state.sensors[update.sensor_id].name}`, 'warning');
+                            } else if (update.event_type === 'fertilization') {
+                                addAlert('Low Nutrients', `Fertilization activated for ${state.sensors[update.sensor_id].name}`, 'info');
+                            }
+                        } else if ('condition' in update) {
+                            // Weather update
+                            updateWeather(update);
+                        }
+                    });
+                    
+                    // Update charts if we have a selected sensor
+                    if (state.selectedSensor) {
+                        updateCharts(state.selectedSensor);
+                    }
+                }
+            };
+            
+            socket.onclose = () => {
+                console.log('WebSocket disconnected');
+                showAlert('Disconnected from simulation server', 'danger');
+                setTimeout(connectWebSocket, 5000); // Reconnect after 5 seconds
+            };
+            
+            socket.onerror = (error) => {
+                console.error('WebSocket error:', error);
+                showAlert('Connection error', 'danger');
+            };
+        }
+
+        // Initialize charts
+        function initCharts() {
+            const moistureCtx = document.getElementById('moistureChart').getContext('2d');
+            state.charts.moisture = new Chart(moistureCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Moisture %',
+                        data: [],
+                        borderColor: '#4e73df',
+                        backgroundColor: 'rgba(78, 115, 223, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: getChartOptions('Moisture Level')
+            });
+            
+            const nutrientsCtx = document.getElementById('nutrientsChart').getContext('2d');
+            state.charts.nutrients = new Chart(nutrientsCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Nutrients %',
+                        data: [],
+                        borderColor: '#1cc88a',
+                        backgroundColor: 'rgba(28, 200, 138, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: getChartOptions('Nutrient Level')
+            });
+            
+            const healthCtx = document.getElementById('healthChart').getContext('2d');
+            state.charts.health = new Chart(healthCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Health %',
+                        data: [],
+                        borderColor: '#f6c23e',
+                        backgroundColor: 'rgba(246, 194, 62, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: getChartOptions('Plant Health')
+            });
+        }
+
+        function getChartOptions(title) {
+            return {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    title: {
+                        display: true,
+                        text: title
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: {
+                            display: false
+                        }
+                    },
+                    y: {
+                        min: 0,
+                        max: 100,
+                        ticks: {
+                            callback: function(value) {
+                                return value + '%';
+                            }
+                        }
+                    }
+                },
+                interaction: {
+                    intersect: false,
+                    mode: 'nearest'
+                }
+            };
+        }
+
+        // Update charts with data for a sensor
+        async function updateCharts(sensorId) {
+            try {
+                // Fetch historical data
+                const response = await fetch(`/sensors/${sensorId}/readings?limit=50`);
+                const readings = await response.json();
+                
+                if (readings.length === 0) return;
+                
+                // Process data for charts
+                const labels = readings.map(r => new Date(r.timestamp).toLocaleTimeString()).reverse();
+                const moistureData = readings.map(r => r.moisture).reverse();
+                const nutrientsData = readings.map(r => r.nutrients).reverse();
+                const healthData = readings.map(r => r.health).reverse();
+                
+                // Update moisture chart
+                state.charts.moisture.data.labels = labels;
+                state.charts.moisture.data.datasets[0].data = moistureData;
+                state.charts.moisture.update();
+                
+                // Update nutrients chart
+                state.charts.nutrients.data.labels = labels;
+                state.charts.nutrients.data.datasets[0].data = nutrientsData;
+                state.charts.nutrients.update();
+                
+                // Update health chart
+                state.charts.health.data.labels = labels;
+                state.charts.health.data.datasets[0].data = healthData;
+                state.charts.health.update();
+                
+            } catch (error) {
+                console.error('Error updating charts:', error);
+            }
+        }
+
+        // Update sensor list
+        function updateSensorList(sensors) {
+            elements.sensorList.innerHTML = '';
+            
+            sensors.forEach(sensor => {
+                const sensorItem = document.createElement('button');
+                sensorItem.className = `list-group-item list-group-item-action d-flex justify-content-between align-items-center sensor-status ${sensor.id === state.selectedSensor ? 'active' : ''}`;
+                sensorItem.innerHTML = `
+                    <div>
+                        <h6 class="mb-1">${sensor.name}</h6>
+                        <small class="text-muted">${sensor.field}</small>
+                    </div>
+                    <span class="badge bg-primary rounded-pill">...</span>
+                `;
+                
+                sensorItem.addEventListener('click', () => {
+                    state.selectedSensor = sensor.id;
+                    loadSensorData(sensor.id);
+                    // Update active state
+                    document.querySelectorAll('#sensor-list .list-group-item').forEach(item => {
+                        item.classList.remove('active');
+                    });
+                    sensorItem.classList.add('active');
+                });
+                
+                elements.sensorList.appendChild(sensorItem);
+                state.sensors[sensor.id] = sensor;
+            });
+        }
+
+        // Load data for a specific sensor
+        async function loadSensorData(sensorId) {
+            try {
+                // Update charts
+                await updateCharts(sensorId);
+                
+                // Load events
+                const eventsResponse = await fetch(`/sensors/${sensorId}/events?limit=10`);
+                const events = await eventsResponse.json();
+                
+                elements.eventList.innerHTML = '';
+                events.forEach(event => {
+                    addEvent(event, false);
+                });
+                
+            } catch (error) {
+                console.error('Error loading sensor data:', error);
+            }
+        }
+
+        // Update sensor reading display
+        function updateSensorReading(reading) {
+            const sensor = state.sensors[reading.id];
+            if (!sensor) return;
+            
+            // Update sensor status in the list
+            const sensorItem = document.querySelector(`#sensor-list button[data-id="${reading.id}"]`);
+            if (sensorItem) {
+                // Update status badge
+                let statusClass = 'optimal';
+                let statusText = 'Optimal';
+                
+                if (reading.moisture < 30 || reading.nutrients < 30 || reading.health < 50) {
+                    statusClass = 'critical';
+                    statusText = 'Critical';
+                } else if (reading.moisture < 40 || reading.nutrients < 40 || reading.health < 70) {
+                    statusClass = 'warning';
+                    statusText = 'Warning';
+                }
+                
+                sensorItem.className = `list-group-item list-group-item-action d-flex justify-content-between align-items-center sensor-status ${statusClass} ${reading.id === state.selectedSensor ? 'active' : ''}`;
+                
+                const badge = sensorItem.querySelector('.badge');
+                if (badge) {
+                    badge.textContent = statusText;
+                    badge.className = `badge bg-${statusClass === 'optimal' ? 'success' : statusClass === 'warning' ? 'warning' : 'danger'} rounded-pill`;
+                }
+            }
+            
+            // If this is the selected sensor, update charts
+            if (reading.id === state.selectedSensor) {
+                // Add new data point to charts
+                const timeLabel = new Date(reading.timestamp).toLocaleTimeString();
+                
+                // Moisture chart
+                state.charts.moisture.data.labels.push(timeLabel);
+                state.charts.moisture.data.datasets[0].data.push(reading.moisture);
+                if (state.charts.moisture.data.labels.length > 50) {
+                    state.charts.moisture.data.labels.shift();
+                    state.charts.moisture.data.datasets[0].data.shift();
+                }
+                state.charts.moisture.update();
+                
+                // Nutrients chart
+                state.charts.nutrients.data.labels.push(timeLabel);
+                state.charts.nutrients.data.datasets[0].data.push(reading.nutrients);
+                if (state.charts.nutrients.data.labels.length > 50) {
+                    state.charts.nutrients.data.labels.shift();
+                    state.charts.nutrients.data.datasets[0].data.shift();
+                }
+                state.charts.nutrients.update();
+                
+                // Health chart
+                state.charts.health.data.labels.push(timeLabel);
+                state.charts.health.data.datasets[0].data.push(reading.health);
+                if (state.charts.health.data.labels.length > 50) {
+                    state.charts.health.data.labels.shift();
+                    state.charts.health.data.datasets[0].data.shift();
+                }
+                state.charts.health.update();
+            }
+        }
+
+        // Add system event to the log
+        function addEvent(event, prepend = true) {
+            const sensor = state.sensors[event.sensor_id];
+            if (!sensor) return;
+            
+            const eventItem = document.createElement('div');
+            eventItem.className = 'list-group-item list-group-item-action';
+            eventItem.innerHTML = `
+                <div class="d-flex align-items-center">
+                    <div class="event-icon me-3 ${event.event_type === 'irrigation' ? 'event-irrigation' : 'event-fertilization'}">
+                        <i class="bi ${event.event_type === 'irrigation' ? 'bi-droplet' : 'bi-flower1'}"></i>
+                    </div>
+                    <div class="flex-grow-1">
+                        <h6 class="mb-1">${sensor.name} - ${event.event_type.charAt(0).toUpperCase() + event.event_type.slice(1)}</h6>
+                        <small class="text-muted">${event.details}</small>
+                    </div>
+                    <small class="text-muted">${new Date(event.timestamp).toLocaleTimeString()}</small>
+                </div>
+            `;
+            
+            if (prepend) {
+                elements.eventList.insertBefore(eventItem, elements.eventList.firstChild);
+                // Limit to 50 events
+                if (elements.eventList.children.length > 50) {
+                    elements.eventList.removeChild(elements.eventList.lastChild);
+                }
+            } else {
+                elements.eventList.appendChild(eventItem);
+            }
+        }
+
+        // Add alert to the alerts list
+        function addAlert(title, message, type = 'warning') {
+            const alertItem = document.createElement('div');
+            alertItem.className = `list-group-item list-group-item-action list-group-item-${type}`;
+            alertItem.innerHTML = `
+                <div class="d-flex align-items-center">
+                    <div class="me-3">
+                        <i class="bi ${type === 'danger' ? 'bi-exclamation-octagon' : type === 'warning' ? 'bi-exclamation-triangle' : 'bi-info-circle'}"></i>
+                    </div>
+                    <div class="flex-grow-1">
+                        <h6 class="mb-1">${title}</h6>
+                        <small>${message}</small>
+                    </div>
+                    <small class="text-muted">${new Date().toLocaleTimeString()}</small>
+                </div>
+            `;
+            
+            elements.alertList.insertBefore(alertItem, elements.alertList.firstChild);
+            
+            // Update alert count
+            const currentCount = parseInt(elements.alertCount.textContent) || 0;
+            elements.alertCount.textContent = currentCount + 1;
+            
+            // Limit to 50 alerts
+            if (elements.alertList.children.length > 50) {
+                elements.alertList.removeChild(elements.alertList.lastChild);
+            }
+            
+            // Show toast notification
+            showAlert(message, type);
+        }
+
+        // Show toast notification
+        function showAlert(message, type = 'info') {
+            const toastEl = document.createElement('div');
+            toastEl.className = `toast align-items-center text-white bg-${type} border-0`;
+            toastEl.setAttribute('role', 'alert');
+            toastEl.setAttribute('aria-live', 'assertive');
+            toastEl.setAttribute('aria-atomic', 'true');
+            
+            toastEl.innerHTML = `
+                <div class="d-flex">
+                    <div class="toast-body">
+                        ${message}
+                    </div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                </div>
+            `;
+            
+            const toastContainer = document.createElement('div');
+            toastContainer.className = 'position-fixed bottom-0 end-0 p-3';
+            toastContainer.style.zIndex = '11';
+            toastContainer.appendChild(toastEl);
+            document.body.appendChild(toastContainer);
+            
+            const toast = new bootstrap.Toast(toastEl);
+            toast.show();
+            
+            toastEl.addEventListener('hidden.bs.toast', () => {
+                toastContainer.remove();
+            });
+        }
+
+        // Update weather display
+        function updateWeather(weather) {
+            state.weather = weather;
+            
+            // Update icon
+            let iconClass = 'bi-cloud-sun';
+            if (weather.condition === 'sunny') {
+                iconClass = 'bi-sun';
+                elements.weatherIcon.style.color = '#f6c23e';
+            } else if (weather.condition === 'rain') {
+                iconClass = 'bi-cloud-rain';
+                elements.weatherIcon.style.color = '#4e73df';
+            } else if (weather.condition === 'cloudy') {
+                iconClass = 'bi-clouds';
+                elements.weatherIcon.style.color = '#858796';
+            }
+            
+            elements.weatherIcon.className = `bi ${iconClass}`;
+            elements.weatherCondition.textContent = weather.condition.charAt(0).toUpperCase() + weather.condition.slice(1);
+            elements.weatherTemp.textContent = `${Math.round(weather.temperature)}°C`;
+            elements.weatherHumidity.textContent = `${Math.round(weather.humidity)}%`;
+        }
+
+        // Simulation controls
+        async function startSimulation() {
+            try {
+                const response = await fetch('/simulation/start', { method: 'POST' });
+                const data = await response.json();
+                state.simulation.running = true;
+                elements.simStart.disabled = true;
+                elements.simStop.disabled = false;
+                showAlert('Simulation started', 'success');
+            } catch (error) {
+                console.error('Error starting simulation:', error);
+                showAlert('Failed to start simulation', 'danger');
+            }
+        }
+
+        async function stopSimulation() {
+            try {
+                const response = await fetch('/simulation/stop', { method: 'POST' });
+                const data = await response.json();
+                state.simulation.running = false;
+                elements.simStart.disabled = false;
+                elements.simStop.disabled = true;
+                showAlert('Simulation paused', 'warning');
+            } catch (error) {
+                console.error('Error stopping simulation:', error);
+                showAlert('Failed to pause simulation', 'danger');
+            }
+        }
+
+        async function resetSimulation() {
+            try {
+                // In a real implementation, this would reset the simulation state
+                showAlert('Reset functionality coming soon', 'info');
+            } catch (error) {
+                console.error('Error resetting simulation:', error);
+                showAlert('Failed to reset simulation', 'danger');
+            }
+        }
+
+        async function setSpeed(speed) {
+            try {
+                const response = await fetch('/simulation/speed', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ speed })
+                });
+                const data = await response.json();
+                state.simulation.speed = data.speed;
+                elements.simSpeed.textContent = `${data.speed}x`;
+                showAlert(`Simulation speed set to ${data.speed}x`, 'info');
+            } catch (error) {
+                console.error('Error setting simulation speed:', error);
+                showAlert('Failed to change simulation speed', 'danger');
+            }
+        }
+
+        // Add new sensor
+        async function addNewSensor() {
+            const name = document.getElementById('sensorName').value;
+            const field = document.getElementById('sensorField').value;
+            
+            if (!name || !field) {
+                showAlert('Please fill in all fields', 'warning');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/sensors', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        name,
+                        field,
+                        sensor_type: 'soil'
+                    })
+                });
+                
+                if (response.ok) {
+                    const sensor = await response.json();
+                    showAlert(`Sensor ${name} added successfully`, 'success');
+                    
+                    // Close modal
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('addSensorModal'));
+                    modal.hide();
+                    
+                    // Reset form
+                    document.getElementById('addSensorForm').reset();
+                    
+                    // Refresh sensor list
+                    const sensorsResponse = await fetch('/sensors');
+                    const sensors = await sensorsResponse.json();
+                    updateSensorList(sensors);
+                } else {
+                    throw new Error('Failed to add sensor');
+                }
+            } catch (error) {
+                console.error('Error adding sensor:', error);
+                showAlert('Failed to add sensor', 'danger');
+            }
+        }
+
+        // Set up event listeners
+        function setupEventListeners() {
+            // Simulation controls
+            elements.simStart.addEventListener('click', startSimulation);
+            elements.simStop.addEventListener('click', stopSimulation);
+            elements.simReset.addEventListener('click', resetSimulation);
+            
+            // Add sensor
+            elements.addSensorBtn.addEventListener('click', addNewSensor);
+            
+            // Initial state
+            elements.simStart.disabled = false;
+            elements.simStop.disabled = true;
+        }
+
+        // Initialize the dashboard when DOM is loaded
+        document.addEventListener('DOMContentLoaded', initDashboard);
+    </script>
+</body>
+</html>
